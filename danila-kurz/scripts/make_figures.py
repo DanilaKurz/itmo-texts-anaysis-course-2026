@@ -37,7 +37,7 @@ def main() -> None:
         print(f"lab1/{target.name}")
 
     # Остальные лабы: только metrics.json.
-    for lab in ("lab2", "lab3"):
+    for lab in ("lab2", "lab3", "lab4"):
         folder = ARTIFACTS / lab
         source = folder / "metrics.json"
         if not source.exists():

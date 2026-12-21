@@ -467,6 +467,150 @@ def plot_topics(metrics: dict, out: Path) -> None:
     plt.close(fig)
 
 
+# ---------------------------------------------------------------- лаба 4
+
+def _spread(x: np.ndarray, y: np.ndarray, gap: float, rounds: int = 400) -> tuple[np.ndarray, np.ndarray]:
+    """Раздвигает подписи точек, чтобы они не ложились друг на друга.
+
+    Подписи стартуют в своих точках и отталкиваются от соседей ближе ``gap``;
+    слабое притяжение к точке не даёт подписи уйти далеко. Простая замена
+    библиотеке adjustText: внешние зависимости в курс не добавляются.
+    """
+    angle = np.arange(len(x))
+    home_x = x + 1e-6 * np.cos(angle) * (x.max() - x.min())
+    home_y = y + 1e-6 * np.sin(angle) * (y.max() - y.min())
+    px, py = home_x.copy(), home_y.copy()
+    for _ in range(rounds):
+        dx, dy = px[:, None] - px[None, :], py[:, None] - py[None, :]
+        dist = np.sqrt(dx * dx + dy * dy) + 1e-9
+        push = np.where(dist < gap, (gap - dist) / dist, 0.0)
+        px = px + (push * dx).sum(axis=1) * 0.2 + (home_x - px) * 0.05
+        py = py + (push * dy).sum(axis=1) * 0.2 + (home_y - py) * 0.05
+    return px, py
+
+
+def _duration(seconds: float) -> str:
+    """Время в человекочитаемом виде для подписей на графиках."""
+    if seconds < 10:
+        return f"{seconds:.1f} с"
+    if seconds < 120:
+        return f"{seconds:.0f} с"
+    if seconds < 5400:
+        return f"{seconds / 60:.1f} мин"
+    return f"{seconds / 3600:.1f} ч"
+
+
+def plot_tsne(metrics: dict, out: Path) -> None:
+    """Двумерная карта частотных слов: t-SNE и кластеры K-means по векторам."""
+    info = metrics["word2vec"]["tsne"]
+    x, y = np.array(info["x"]), np.array(info["y"])
+    clusters = np.array(info["cluster"])
+    label_x, label_y = _spread(x, y, gap=(x.max() - x.min()) * 0.05)
+
+    fig = new_figure(14.0, 9.4)
+    ax = fig.add_subplot(1, 1, 1)
+    ax.set_title(f"t-SNE на {len(x)} самых частых содержательных словах", pad=12)
+    ax.plot(np.vstack([x, label_x]), np.vstack([y, label_y]), color=SOFT, linewidth=0.4, alpha=0.7, zorder=2)
+    for cluster in range(clusters.max() + 1):
+        members = clusters == cluster
+        ax.scatter(x[members], y[members], s=24, color=PALETTE[cluster % len(PALETTE)],
+                   edgecolor="white", linewidth=0.6, zorder=3)
+    for i, word in enumerate(info["words"]):
+        ax.text(label_x[i], label_y[i], word, fontsize=6.4, color=INK, ha="center", va="center", zorder=4)
+    for side in ("top", "right", "bottom", "left"):
+        ax.spines[side].set_visible(False)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    pad_x, pad_y = (x.max() - x.min()) * 0.08, (y.max() - y.min()) * 0.08
+    ax.set_xlim(min(x.min(), label_x.min()) - pad_x, max(x.max(), label_x.max()) + pad_x)
+    ax.set_ylim(min(y.min(), label_y.min()) - pad_y, max(y.max(), label_y.max()) + pad_y)
+
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    caption(fig, "Цвет — кластер K-means по исходным 300-мерным векторам; линии ведут от точки к отодвинутой подписи")
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
+
+
+def plot_history(entries: list[tuple[str, dict]], out: Path) -> None:
+    """Потери и macro F1 на train и validation по эпохам — по строке на модель."""
+    fig = new_figure(11.5, 2.75 * len(entries) + 0.7)
+    for row, (title, entry) in enumerate(entries):
+        history = entry["history"]
+        epochs = [point["epoch"] for point in history]
+        panels = [
+            ("потери", "train_loss", "val_loss", "log-loss"),
+            ("macro F1", "train_f1", "val_f1", "macro F1"),
+        ]
+        for column, (metric, train_key, val_key, ylabel) in enumerate(panels):
+            ax = fig.add_subplot(len(entries), 2, 2 * row + column + 1)
+            ax.set_title(f"{title}: {metric}", pad=10, fontsize=11)
+            ax.plot(epochs, [point[train_key] for point in history], color=C_BLUE, marker="o", markersize=5, label="train")
+            ax.plot(epochs, [point[val_key] for point in history], color=C_PEACH, marker="o", markersize=5, label="validation")
+            ax.axvline(entry["best_epoch"], color=C_CORAL, linestyle="--", linewidth=1.2)
+            frame(ax)
+            ax.set_xticks(epochs)
+            ax.set_xlabel("эпоха")
+            ax.set_ylabel(ylabel)
+            if row == 0 and column == 0:
+                ax.legend(loc="upper right", frameon=False, fontsize=8.5)
+
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    caption(fig, "Метрики train посчитаны в режиме оценки; пунктир — лучшая эпоха по validation (взята для теста)")
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
+
+
+RNN_TITLES = {"static": "BiLSTM, статический эмбеддинг", "dynamic": "BiLSTM, обучаемый эмбеддинг"}
+BERT_TITLES = {
+    "rubert-tiny2": "ruBERT-tiny2, сбалансированная подвыборка",
+    "rubert-tiny2-full": "ruBERT-tiny2, весь train",
+    "rubert-base": "ruBERT-base-cased, сбалансированная подвыборка",
+}
+
+
+def plot_rnn_training(metrics: dict, out: Path) -> None:
+    """Кривые обучения BiLSTM в двух режимах слоя Embedding."""
+    modes = metrics["rnn"]["modes"]
+    plot_history([(RNN_TITLES[mode], modes[mode]) for mode in ("static", "dynamic")], out)
+
+
+def plot_bert_training(metrics: dict, out: Path) -> None:
+    """Кривые fine-tuning трансформеров."""
+    plot_history(
+        [(BERT_TITLES.get(key, key), entry) for key, entry in metrics["bert"]["models"].items()], out
+    )
+
+
+def plot_benchmark(metrics: dict, out: Path) -> None:
+    """Качество и цена: macro F1 и время обучения всех моделей курса."""
+    rows = list(reversed(metrics["benchmark"]["rows"]))
+    labels = [f"{row['model']} · {row['features']}" for row in rows]
+
+    fig = new_figure(15.0, 5.4)
+    ax1 = fig.add_subplot(1, 2, 1)
+    ax1.set_title("Качество на тесте", pad=12)
+    hbars(ax1, labels, [row["macro_f1"] for row in rows], color=C_BLUE, value_fmt="{:.3f}")
+    ax1.set_xlim(0, 1.0)
+    ax1.set_yticklabels(labels, fontsize=8)
+    ax1.set_xlabel("macro F1")
+
+    ax2 = fig.add_subplot(1, 2, 2, sharey=ax1)
+    ax2.set_title("Цена: время обучения", pad=12)
+    seconds = [row["fit_seconds"] for row in rows]
+    hbars(ax2, labels, seconds, color=C_PEACH, log=True, value_fmt=" ")
+    for i, (row, value) in enumerate(zip(rows, seconds)):
+        # Оценка (время посчитано по эпохам без простоя) помечается знаком «≈».
+        sign = "≈" if row.get("time_kind") == "estimate" else ""
+        ax2.text(value * 1.15, i, sign + _duration(value), va="center", ha="left", fontsize=8.5, color=INK)
+    ax2.tick_params(labelleft=False)
+    ax2.set_xlabel("секунд (лог-шкала)")
+
+    fig.tight_layout(rect=(0, 0.045, 1, 1))
+    caption(fig, "Тестовая выборка, 41 286 документов; у нейросетей — время до ранней остановки")
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
+
+
 # ---------------------------------------------------------------- все сразу
 ALL = {
     "lab1": [("fig_eda", plot_eda), ("fig_noise", plot_noise),
@@ -475,4 +619,6 @@ ALL = {
     "lab3": [("fig_vectorization", plot_vectorization), ("fig_classification", plot_classification),
              ("fig_confusion", plot_confusion), ("fig_coherence", plot_coherence),
              ("fig_topics", plot_topics)],
+    "lab4": [("fig_tsne", plot_tsne), ("fig_rnn_training", plot_rnn_training),
+             ("fig_bert_training", plot_bert_training), ("fig_benchmark", plot_benchmark)],
 }
