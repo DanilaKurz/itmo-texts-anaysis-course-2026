@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -26,8 +27,10 @@ from src.textkit.style import (
     INK,
     MUTED,
     PALETTE,
+    SOFT,
     caption,
     frame,
+    grouped_hbars,
     hbars,
     new_figure,
     vbars,
@@ -254,9 +257,222 @@ def plot_pairs(metrics: dict, out: Path) -> None:
     plt.close(fig)
 
 
+# ---------------------------------------------------------------- лаба 3
+
+MODEL_NAMES = {"nb": "Наивный Байес", "lr": "Логистическая регрессия"}
+MODEL_COLORS = {"nb": C_PEACH, "lr": C_BLUE}
+
+
+def _wrap(label: str) -> str:
+    """Переносит длинное название темы на две строки — для подписей осей."""
+    if len(label) <= 9 or " " not in label:
+        return label
+    head, _, tail = label.rpartition(" ")
+    return f"{head}\n{tail}"
+
+
+def plot_vectorization(metrics: dict, out: Path) -> None:
+    """Размерность признакового пространства и заполненность векторов."""
+    vec = metrics["vectorization"]
+    fig = new_figure(11.5, 4.6)
+
+    ax1 = fig.add_subplot(1, 2, 1)
+    ax1.set_title("Сколько признаков даёт словарь", pad=12)
+    rows = list(reversed(vec["configs"]))
+    labels = []
+    for row in rows:
+        kind = "уни- и биграммы" if tuple(row["ngram"]) == (1, 2) else "униграммы"
+        labels.append(f"{kind}, min_df = {row['min_df']}")
+    chosen = [row["min_df"] == 5 and tuple(row["ngram"]) == (1, 1) for row in rows]
+    hbars(ax1, labels, [row["features"] for row in rows],
+          colors=[C_PEACH if pick else C_BLUE for pick in chosen], log=True)
+    ax1.set_xlabel("признаков (лог-шкала)")
+
+    ax2 = fig.add_subplot(1, 2, 2)
+    ax2.set_title("Сколько признаков активно в документе", pad=12)
+    hist, edges = vec["tfidf"]["nnz_hist"], vec["tfidf"]["nnz_hist_edges"]
+    width = edges[1] - edges[0]
+    for count, left in zip(hist, edges[:-1]):
+        if count <= 0:
+            continue
+        patch = FancyBboxPatch(
+            (left + width * 0.04, 0), width * 0.92, count,
+            boxstyle="round,pad=0,rounding_size=2.0", mutation_scale=1.0,
+            facecolor=C_TEAL, edgecolor="none", alpha=0.95,
+        )
+        ax2.add_patch(patch)
+    frame(ax2)
+    # Пределы осей задаются явно: бары нарисованы заплатками, а matplotlib
+    # не подгоняет видимые пределы осей под заплатки.
+    ax2.set_xlim(0, edges[-1])
+    ax2.set_ylim(0, max(hist) * 1.06)
+    ax2.set_xlabel("ненулевых признаков в документе train")
+    ax2.set_ylabel("документов")
+
+    fig.tight_layout(rect=(0, 0.045, 1, 1))
+    caption(fig, "Словарь построен только на train; персиковым — конфигурация отчёта")
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
+
+
+def plot_classification(metrics: dict, out: Path) -> None:
+    """Macro-метрики моделей против эталона и F1 по темам."""
+    models, names, colors = metrics["models"], MODEL_NAMES, MODEL_COLORS
+    keys = [("macro_f1", "Macro F1"), ("macro_recall", "Macro Recall"), ("macro_precision", "Macro Precision")]
+    base = metrics["baselines"]["most_frequent"]
+
+    fig = new_figure(11.5, 5.0)
+    ax1 = fig.add_subplot(1, 2, 1)
+    ax1.set_title("Качество на тесте", pad=34)
+    grouped_hbars(
+        ax1, [title for _, title in keys],
+        [("Самый частый класс", [base[key] for key, _ in keys], C_SAND)]
+        + [(names[key], [models[key][metric] for metric, _ in keys], colors[key]) for key in ("nb", "lr")],
+    )
+    ax1.set_xlim(0, 1.0)
+
+    ax2 = fig.add_subplot(1, 2, 2)
+    ax2.set_title("F1 по темам", pad=34)
+    labels = list(reversed(list(models["lr"]["per_class"])))
+    grouped_hbars(
+        ax2, [_wrap(label) for label in labels],
+        [(names[key], [models[key]["per_class"][label]["f1"] for label in labels], colors[key])
+         for key in ("nb", "lr")],
+    )
+    ax2.set_xlim(0, 1.08)
+
+    fig.tight_layout(rect=(0, 0.045, 1, 0.88))
+    caption(fig, "Тестовая выборка, 41 286 документов; метрики макро-усреднены по пяти темам")
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
+
+
+def plot_confusion(metrics: dict, out: Path) -> None:
+    """Матрицы ошибок: доля документов истинной темы, отнесённых к каждой теме."""
+    models = metrics["models"]
+    fig = new_figure(11.5, 5.0)
+    for position, key in enumerate(("nb", "lr"), start=1):
+        ax = fig.add_subplot(1, 2, position)
+        labels = list(models[key]["per_class"])
+        matrix = np.array(models[key]["confusion"], dtype=float)
+        matrix = matrix / matrix.sum(axis=1, keepdims=True) * 100
+        ax.set_title(MODEL_NAMES[key], pad=12)
+        image = ax.imshow(matrix, cmap=BLUE_RAMP, vmin=0, vmax=100)
+        ax.set_xticks(range(len(labels)), [_wrap(label) for label in labels], rotation=35, ha="right", fontsize=8)
+        ax.set_yticks(range(len(labels)), labels, fontsize=8.5)
+        for i in range(len(labels)):
+            for j in range(len(labels)):
+                ax.text(j, i, f"{matrix[i, j]:.1f}", ha="center", va="center",
+                        fontsize=8.5, color=INK if matrix[i, j] < 55 else "white")
+        for side in ("top", "right", "bottom", "left"):
+            ax.spines[side].set_visible(False)
+        ax.tick_params(length=0)
+        ax.set_xlabel("предсказанная тема")
+        if position == 1:
+            ax.set_ylabel("истинная тема")
+        fig.colorbar(image, ax=ax, shrink=0.8, pad=0.02, label="% документов темы")
+
+    fig.tight_layout(rect=(0, 0.045, 1, 1))
+    caption(fig, "Каждая строка — доля документов одной истинной темы (сумма 100 %)")
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
+
+
+def plot_coherence(metrics: dict, out: Path) -> None:
+    """Когерентность C_v и перплексия на train в зависимости от числа тем."""
+    lda = metrics["lda"]
+    grid = lda["grid"]
+    ks = [row["k"] for row in grid]
+    best = max(range(len(grid)), key=lambda i: grid[i]["c_v"])
+
+    fig = new_figure(11.5, 4.3)
+
+    ax1 = fig.add_subplot(1, 2, 1)
+    ax1.set_title("Когерентность тем C_v", pad=12)
+    values = [row["c_v"] for row in grid]
+    ax1.plot(ks, values, color=C_BLUE, linewidth=2, marker="o", markersize=6,
+             markerfacecolor="white", markeredgewidth=2)
+    ax1.scatter([ks[best]], [values[best]], s=120, color=C_PEACH, zorder=5)
+    ax1.annotate(f"K = {ks[best]}: {values[best]:.3f}", (ks[best], values[best]),
+                 xytext=(8, 12), textcoords="offset points", fontsize=9.5, fontweight="bold", color=INK)
+    # Те же K на других зернах: видно, какой разброс у самой оценки C_v.
+    main_seed = {k: value for k, value in zip(ks, values)}
+    if lda.get("stability"):
+        other = [(row["k"], row["c_v"]) for row in lda["stability"] if row["k"] in main_seed]
+        ax1.scatter([k for k, _ in other], [v for _, v in other], s=26, color=SOFT, zorder=4,
+                    label="другие зерна инициализации")
+        ax1.scatter([k for k, _ in other], [main_seed[k] for k, _ in other], s=26, color=SOFT, zorder=4)
+        ax1.legend(loc="lower right", frameon=False, fontsize=8.5)
+    frame(ax1)
+    ax1.set_xticks(ks)
+    ax1.set_xlabel("число тем K")
+    ax1.set_ylabel("C_v (больше — лучше)")
+
+    ax2 = fig.add_subplot(1, 2, 2)
+    ax2.set_title("Перплексия на train", pad=12)
+    perplexities = [row["perplexity_train"] for row in grid]
+    ax2.plot(ks, perplexities, color=C_TEAL, linewidth=2, marker="o", markersize=6,
+             markerfacecolor="white", markeredgewidth=2)
+    frame(ax2)
+    ax2.set_xticks(ks)
+    ax2.set_yscale("log")
+    ax2.set_xlabel("число тем K")
+    ax2.set_ylabel("перплексия (меньше — лучше, лог-шкала)")
+
+    fig.tight_layout(rect=(0, 0.045, 1, 1))
+    caption(fig, f"C_v посчитан на подвыборке из {lda['coherence_docs']} документов train")
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
+
+
+def plot_topics(metrics: dict, out: Path) -> None:
+    """Топ-5 слов каждой темы LDA."""
+    topics = metrics["lda"]["topics"]
+    columns = 5
+    rows = math.ceil(len(topics) / columns)
+    fig = new_figure(2.85 * columns, 2.15 * rows + 0.7)
+
+    for position, topic in enumerate(topics, start=1):
+        ax = fig.add_subplot(rows, columns, position)
+        # Сверху — самое вероятное слово, поэтому порядок обратный; вероятности
+        # переведены в проценты, чтобы радиус скругления был мал и по оси X.
+        top = topic["top"][:5]
+        labels = [word for word, _ in reversed(top)]
+        values = [weight * 100 for _, weight in reversed(top)]
+        for i, value in enumerate(values):
+            patch = FancyBboxPatch(
+                (0, i - 0.28), value, 0.56,
+                boxstyle=f"round,pad=0,rounding_size={min(0.28, value / 2)}",
+                mutation_scale=1.0, facecolor=C_BLUE, edgecolor="none", alpha=0.95,
+            )
+            ax.add_patch(patch)
+        ax.set_yticks(range(len(labels)))
+        ax.set_yticklabels(labels, fontsize=8)
+        ax.set_ylim(-0.55, len(labels) - 0.45)
+        ax.set_xlim(0, max(values) * 1.18)
+        ax.set_xticks([round(max(values), 1)])
+        ax.tick_params(axis="x", labelsize=7)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color(GRID)
+        ax.tick_params(axis="y", length=0)
+        ax.set_title(
+            f"Тема {topic['id'] + 1} · {topic['dominant_share'] * 100:.0f} % док. · C_v {topic['c_v']:.2f}",
+            pad=6, fontsize=9.5,
+        )
+
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    caption(fig, "Длина бара — вероятность слова в теме, %; в заголовке доля документов train, где тема доминирует")
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
+
+
 # ---------------------------------------------------------------- все сразу
 ALL = {
     "lab1": [("fig_eda", plot_eda), ("fig_noise", plot_noise),
              ("fig_vocab", plot_vocab), ("fig_ppl", plot_ppl)],
     "lab2": [("fig_pos", plot_pos), ("fig_pairs", plot_pairs)],
+    "lab3": [("fig_vectorization", plot_vectorization), ("fig_classification", plot_classification),
+             ("fig_confusion", plot_confusion), ("fig_coherence", plot_coherence),
+             ("fig_topics", plot_topics)],
 }

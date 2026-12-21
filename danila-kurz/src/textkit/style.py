@@ -12,7 +12,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
-from matplotlib.patches import FancyBboxPatch
+from matplotlib.patches import FancyBboxPatch, Patch
 
 # --------------------------------------------------------------- палитра
 INK = "#33302E"      # тёмно-графитовый текст
@@ -124,6 +124,47 @@ def hbars(ax, labels: list[str], values: list[float], color=None, colors=None,
         label_x = value * 1.12 if log else value + vmax * value_offset_frac
         ax.text(label_x, i, value_fmt.format(value),
                 va="center", ha="left", fontsize=8.5, color=INK)
+
+
+def grouped_hbars(
+    ax, labels: list[str], series: list[tuple[str, list[float], str]], height: float = 0.26,
+    value_fmt: str = "{:.3f}", value_offset_frac: float = 0.012,
+) -> None:
+    """Горизонтальные скруглённые бары группами: по одному бару каждой серии на подпись.
+
+    Parameters:
+        labels: подписи снизу вверх, как в ``hbars``.
+        series: тройки «название, значения, цвет»; значения в порядке ``labels``.
+        height: толщина одного бара.
+        value_fmt: формат подписи значения.
+        value_offset_frac: отступ подписи от конца бара в долях максимума.
+    """
+    n, count = len(labels), len(series)
+    slot = height * count + 0.14
+    ax.set_ylim(-slot * 0.65, (n - 1) * slot + slot * 0.65)
+    ax.set_yticks([i * slot for i in range(n)])
+    ax.set_yticklabels(labels)
+    frame(ax)
+
+    vmax = max(value for _, values, _ in series for value in values)
+    for j, (_, values, color) in enumerate(series):
+        for i, value in enumerate(values):
+            y = i * slot + (j - (count - 1) / 2) * height
+            patch = FancyBboxPatch(
+                (0, y - height / 2), value, height,
+                boxstyle=f"round,pad=0,rounding_size={min(height / 2, value / 2)}",
+                mutation_scale=1.0, facecolor=color, edgecolor="none",
+                alpha=0.95, linewidth=0,
+            )
+            ax.add_patch(patch)
+            ax.text(value + vmax * value_offset_frac, y, value_fmt.format(value),
+                    va="center", ha="left", fontsize=7.5, color=INK)
+    # Легенда стоит над осями, между графиком и заголовком (заголовок в этом
+    # случае задают с увеличенным ``pad``): внутри осей она наезжает на бары.
+    ax.legend(
+        handles=[Patch(facecolor=color, edgecolor="none", label=name) for name, _, color in series],
+        loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=count, frameon=False, fontsize=8.5,
+    )
 
 
 def vbars(ax, labels: list[str], values: list[float], colors=None,

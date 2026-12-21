@@ -3,7 +3,18 @@ data/
 *.parquet
 tokens_train.txt
 tokens_test.txt
-artifacts/lab1/clean_*.parquet
+lemma_*.txt
+content_*.txt
+
+# Сценарии пишут тяжёлое в КОРНЕВОЙ artifacts/<лаба>/ (корпуса, индекс,
+# модели, логиты). Лёгкие копии — графики и metrics.json — лежат в
+# labN/artifacts/ и публикуются, поэтому правило закреплено за корнем.
+/artifacts/
+*.model
+*.model.*
+*.npz
+*.pt
+*.history.json
 
 # Окружение
 .venv/

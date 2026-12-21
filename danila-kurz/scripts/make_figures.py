@@ -20,27 +20,32 @@ sys.path.insert(0, str(ROOT))
 from src.textkit.dataset import load_lenta, stratified_split  # noqa: E402
 from src.textkit.plots import ALL  # noqa: E402
 
-ART1 = ROOT / "artifacts" / "lab1"
-ART2 = ROOT / "artifacts" / "lab2"
+ARTIFACTS = ROOT / "artifacts"
 
 
 def main() -> None:
-    m1 = json.loads((ART1 / "metrics.json").read_text(encoding="utf-8"))
-    m2 = json.loads((ART2 / "metrics.json").read_text(encoding="utf-8"))
-
     # Для гистограммы длин нужен train — восстанавливаем его тем же сплитом.
     df = load_lenta("compact")
     train, _ = stratified_split(df, test_size=0.2, seed=42)
 
+    # Лаба 1: fig_eda дополнительно получает train.
+    art1 = ARTIFACTS / "lab1"
+    m1 = json.loads((art1 / "metrics.json").read_text(encoding="utf-8"))
     for name, fn in ALL["lab1"]:
-        target = ART1 / f"{name}.png"
+        target = art1 / f"{name}.png"
         fn(m1, train, target) if name == "fig_eda" else fn(m1, target)
         print(f"lab1/{target.name}")
 
-    for name, fn in ALL["lab2"]:
-        target = ART2 / f"{name}.png"
-        fn(m2, target)
-        print(f"lab2/{target.name}")
+    # Остальные лабы: только metrics.json.
+    for lab in ("lab2", "lab3"):
+        folder = ARTIFACTS / lab
+        source = folder / "metrics.json"
+        if not source.exists():
+            continue
+        metrics = json.loads(source.read_text(encoding="utf-8"))
+        for name, fn in ALL.get(lab, []):
+            fn(metrics, folder / f"{name}.png")
+            print(f"{lab}/{name}.png")
 
 
 if __name__ == "__main__":
