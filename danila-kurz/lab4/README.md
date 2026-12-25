@@ -133,7 +133,7 @@ coords = TSNE(n_components=2, perplexity=PERPLEXITY, init="pca",
 
 **t-SNE: карта 220 слов.**
 
-<p align="center"><img src="artifacts/"fig_tsne.png" width="830" alt="t-SNE"></p>
+<p align="center"><img src="artifacts/fig_tsne.png" width="830" alt="t-SNE"></p>
 
 На плоскость проецированы 220 самых частых содержательных слов (стоп-слова,
 жанровые слова и метки убраны тем же фильтром, что в лабе 3), perplexity 25,
@@ -331,7 +331,7 @@ else:
 
 **Результат — кривые обучения:**
 
-<p align="center"><img src="artifacts/"fig_rnn_training.png" width="830" alt="Кривые обучения BiLSTM"></p>
+<p align="center"><img src="artifacts/fig_rnn_training.png" width="830" alt="Кривые обучения BiLSTM"></p>
 
 | Эпоха | Static: loss train | Static: loss val | Static: F1 train | Static: F1 val | Dynamic: loss train | Dynamic: loss val | Dynamic: F1 train | Dynamic: F1 val |
 |---|---|---|---|---|---|---|---|---|
@@ -517,7 +517,7 @@ def multiplier(step: int) -> float:
 
 **Результат — кривые обучения:**
 
-<p align="center"><img src="artifacts/"fig_bert_training.png" width="830" alt="Кривые обучения трансформера"></p>
+<p align="center"><img src="artifacts/fig_bert_training.png" width="830" alt="Кривые обучения трансформера"></p>
 
 | Эпоха | Loss train | Loss validation | Macro F1 train | Macro F1 validation |
 |---|---|---|---|---|
@@ -686,7 +686,7 @@ rows = [
 | ruBERT-tiny2 | fine-tuning, весь train с весами классов | 148 628 | 29 195 333 | 0.8976 | 0.9010 | **0.8993** | 0.9601 | 42.3 мин |
 | ruBERT-base-cased | fine-tuning, сбалансированная подвыборка, 128 токенов | 20 000 | 177 857 285 | 0.8788 | 0.9350 | **0.8976** | 0.9537 | 50.6 мин |
 
-<p align="center"><img src="artifacts/"fig_benchmark.png" width="830" alt="Бенчмарк"></p>
+<p align="center"><img src="artifacts/fig_benchmark.png" width="830" alt="Бенчмарк"></p>
 
 F1 по темам:
 
